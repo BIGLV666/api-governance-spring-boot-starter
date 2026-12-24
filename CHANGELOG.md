@@ -3,6 +3,44 @@
 本项目遵循 [语义化版本](https://semver.org/lang/zh-CN/)，版本号格式 `MAJOR.MINOR.PATCH`。
 0.x 阶段 MINOR 版本可能包含行为调整，升级前请阅读[版本升级](docs/upgrade.md)。
 
+## [1.1.0] - 2026-12-24
+
+主题：结构化可观测性（访问日志增强 SPI、慢请求独立日志、指标分位数、异常处理优先级修复）。
+
+### 新增
+
+- **访问日志增强 SPI**：新增 `GovernanceAccessLogEnricher` 与 `AccessLogContext`，
+  宿主注册 Bean 即可向访问日志/慢请求日志追加业务字段（如 `userId`/`tenantId`/`bizCode`）
+  或调整日志级别（例如把可预期的业务异常从 ERROR 降为 WARN）；框架自动收集并注入
+  `LoggingFilter` 与 `SlowMethodFilter`，通用能力不再散落到业务代码。
+- **结构化字段输出**：访问日志与慢请求日志的通用字段写入 MDC（`event`/`api`/`httpMethod`/
+  `path`/`durationMs`/`outcome`/`slow`/`clientIp` 等），配合 Logback JSON encoder 可输出
+  结构化日志；文本 message 保持既有格式，向后兼容。字段值自动去除换行并截断到 1024 字符，
+  防止超大异常消息放大日志。
+- **慢请求独立 logger 与分级**：`SlowMethodFilter` 默认写入独立 logger
+  `io.github.biglv666.apigovernance.slow`（可通过 `slow-logger-name` 配置），宿主可在 logback
+  中单独路由到慢请求文件；新增 `very-slow-threshold-ms`，超过后升级为 ERROR 并标记
+  `slowLevel=very_slow`。
+- **内存指标分位数**：管理接口 `/metrics` 与 `/metrics/detail` 支持 `p50Ms`/`p95Ms`/`p99Ms`
+  （由 `api.governance.metrics.percentiles` 配置，按最近请求窗口 nearest-rank 计算；
+  排除被拒绝请求）；`RequestRecord` 新增 `rejected` 字段。
+- **访问日志开关与客户端 IP 字段**：新增 `api.governance.log.access-log-enabled`、
+  `log-client-ip`、`failure-level` 配置项。
+
+### 修复
+
+- **异常处理器优先级**：`GovernanceExceptionHandler` 标注
+  `@Order(Ordered.HIGHEST_PRECEDENCE)`，避免宿主存在兜底 `@ExceptionHandler(Exception.class)`
+  时把治理拒绝（429/503）改写为宿主响应（如 HTTP 200/`SYSTEM_ERROR`）。
+- 日志过滤器与慢方法过滤器对 enricher 异常做隔离（只记 warn，不影响请求与日志输出）。
+
+### 兼容性
+
+- 增量特性，默认行为保持 1.0.0（`very-slow-threshold-ms` 默认 0 关闭；`failure-level` 默认 ERROR；
+  旧构造器保留并 `@Deprecated`）；
+- 管理接口新增分位数字段，属向后兼容的响应扩展；
+- 需 Spring Boot 4.1.x / Java 17+（与 1.0.0 一致）。
+
 ## [1.0.0] - 2026-11-11
 
 主题：Spring Boot 4.1 平台升级 + 并发/容量治理 + API 冻结与发布工程。

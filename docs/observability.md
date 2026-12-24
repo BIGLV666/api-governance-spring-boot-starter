@@ -180,3 +180,90 @@ management:
 环境变量未注入时一眼可见）。
 
 ---
+
+---
+
+## 结构化访问日志与慢请求独立日志（1.1.0 新增）
+
+### 访问日志字段
+
+每条 Controller 请求输出一行访问日志，通用字段写入 MDC（文本 pattern 下消息保持原有格式）：
+
+| 字段 | 说明 |
+|------|------|
+| `event` | 固定 `access`（慢请求日志为 `slow_request`） |
+| `api` | `全限定类名#方法名` |
+| `httpMethod` / `path` | 真实 HTTP 方法与请求 URI（不含 query string） |
+| `durationMs` | 切面内 Controller 方法耗时（毫秒） |
+| `outcome` | `success` / `error` / `reject`，enricher 可细化为 `business_error` 等 |
+| `slow` / `thresholdMs` | 是否超过慢阈值及阈值 |
+| `clientIp` | 按 `X-Forwarded-For` → `X-Real-IP` → `remoteAddr` 解析（可被伪造，仅观测用；`log-client-ip=false` 关闭） |
+| `rejectStatus` / `rejectReason` | 前置过滤器拒绝时填写 |
+| `errorClass` / `errorMessage` | 异常时填写 |
+
+字段值自动去除 CR/LF 并截断到 1024 字符，避免超大异常消息放大日志体积。
+
+### 宿主扩展点：`GovernanceAccessLogEnricher`
+
+注册一个 Spring Bean 即可追加业务字段或调整日志级别，无需修改 starter：
+
+```java
+@Component
+public class MyAccessLogEnricher implements GovernanceAccessLogEnricher {
+    @Override
+    public void enrich(AccessLogContext log, FilterContext ctx) {
+        log.put("userId", currentUserId());
+        if (ctx.getError() instanceof MyBusinessException e) {
+            log.put("outcome", "business_error").put("bizCode", e.getCode());
+            log.level(LogLevel.WARN);   // 可预期的业务失败不污染 ERROR 日志
+        }
+    }
+}
+```
+
+回调在请求线程上同步执行，实现必须轻量且不得抛异常（框架会隔离异常并继续输出日志）。
+访问日志与慢请求日志都会回调 enricher。
+
+### 慢请求独立日志
+
+`SlowMethodFilter` 默认写入独立 logger `io.github.biglv666.apigovernance.slow`
+（`api.governance.log.slow-logger-name` 可改），可在宿主 logback 中单独路由：
+
+```xml
+<logger name="io.github.biglv666.apigovernance.slow" level="WARN" additivity="false">
+  <appender-ref ref="SLOW_FILE"/>
+</logger>
+```
+
+- 超过 `slow-threshold-ms`：WARN，`slowLevel=slow`；
+- 配置 `very-slow-threshold-ms > 0` 且超过该值（且不低于慢阈值）：ERROR，`slowLevel=very_slow`；
+- 日志同样携带 enricher 追加的字段（如 `userId`/`tenantId`/`bizCode`）。
+
+### Logback JSON 输出示例
+
+Logback 1.4+/1.6 自带 JSON encoder，无需额外依赖：
+
+```xml
+<encoder class="ch.qos.logback.classic.encoder.JsonEncoder">
+  <withSequenceNumber>false</withSequenceNumber>
+  <withNanoseconds>false</withNanoseconds>
+  <withContext>false</withContext>
+  <withMarkers>false</withMarkers>
+  <withArguments>false</withArguments>
+  <withKVPList>true</withKVPList>
+  <withMDC>true</withMDC>
+  <withFormattedMessage>true</withFormattedMessage>
+  <withThrowable>true</withThrowable>
+</encoder>
+```
+
+结构化字段输出在 `mdc` 对象中；如需顶层平铺可自定义 `JsonEncoder` 子类或使用 logstash encoder。
+
+### 内存指标分位数
+
+`api.governance.metrics.percentiles`（默认 `[0.5, 0.95, 0.99]`）控制管理接口
+`/metrics` 与 `/metrics/detail` 返回的分位数字段（`p50Ms`/`p95Ms`/`p99Ms`）。
+分位数按最近请求窗口 nearest-rank 计算并排除被拒绝请求；窗口样本有限（受
+`window-size`/`window-seconds` 限制），低流量时 p99 会退化为最大值，
+生产分位数应以 Micrometer/Prometheus histogram 为准。
+

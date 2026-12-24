@@ -1,7 +1,11 @@
 package io.github.biglv666.apigovernance.metrics;
 
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
@@ -124,7 +128,7 @@ public class ApiMetrics {
         touch();
         rejectRequests.incrementAndGet();
         RequestRecord record = new RequestRecord(
-                System.currentTimeMillis(), 0L, false, false, httpMethod, path, reason);
+                System.currentTimeMillis(), 0L, false, false, httpMethod, path, reason, true);
         recentRecords.add(record);
     }
 
@@ -192,6 +196,45 @@ public class ApiMetrics {
      */
     public List<RequestRecord> getRecentRecords() {
         return recentRecords.snapshot();
+    }
+
+    /**
+     * 按最近请求窗口计算耗时分位数（1.1.0 新增）。
+     *
+     * <p>采用 nearest-rank：升序排序后取 {@code ceil(p * n) - 1} 位置。仅统计真实执行过
+     * 业务方法的请求（排除被前置过滤器拒绝、耗时为 0 的记录）；窗口为空时返回空 Map。
+     * 注意：窗口样本受 {@code window-size}/{@code window-seconds} 限制，低流量时 p99
+     * 会退化为最大值；生产分位数应使用 Micrometer/Prometheus histogram。</p>
+     *
+     * @param percentiles 分位点列表（0 &lt; p &lt;= 1，null/非法值忽略）
+     * @return 分位点 -> 耗时（毫秒），保持入参顺序；无样本时为空 Map
+     */
+    public Map<Double, Long> percentileElapsedMs(List<Double> percentiles) {
+        if (percentiles == null || percentiles.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        List<RequestRecord> recent = recentRecords.snapshot();
+        long[] elapsed = new long[recent.size()];
+        int size = 0;
+        for (RequestRecord record : recent) {
+            if (!record.isRejected()) {
+                elapsed[size++] = record.getElapsedMs();
+            }
+        }
+        if (size == 0) {
+            return Collections.emptyMap();
+        }
+        Arrays.sort(elapsed, 0, size);
+        Map<Double, Long> result = new LinkedHashMap<>();
+        for (Double p : percentiles) {
+            if (p == null || p <= 0.0 || p > 1.0) {
+                continue;
+            }
+            int index = (int) Math.ceil(p * size) - 1;
+            index = Math.max(0, Math.min(size - 1, index));
+            result.put(p, elapsed[index]);
+        }
+        return result;
     }
 
     /**

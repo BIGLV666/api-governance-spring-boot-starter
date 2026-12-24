@@ -389,4 +389,36 @@ class GovernanceManagementControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.enabled").value(false));
     }
+
+    @Test
+    void metricsSummaryExposesConfiguredPercentiles() throws Exception {
+        metricsRegistry.recordStart("com.x.A#p");
+        for (int i = 1; i <= 100; i++) {
+            metricsRegistry.recordStart("com.x.A#p");
+            metricsRegistry.recordResult("com.x.A#p", i, true, false, "GET", "/api/p", null);
+        }
+        mockMvc.perform(get("/api-governance/metrics")
+                        .header("X-Governance-Token", "super-secret-token"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].apiKey").value("com.x.A#p"))
+                .andExpect(jsonPath("$[0].p50Ms").value(50))
+                .andExpect(jsonPath("$[0].p95Ms").value(95))
+                .andExpect(jsonPath("$[0].p99Ms").value(99));
+    }
+
+    @Test
+    void metricsPercentilesCanBeDisabledByEmptyConfig() throws Exception {
+        ApiGovernanceProperties properties = new ApiGovernanceProperties();
+        properties.getMetrics().setPercentiles(List.of());
+        MetricsRegistry registry = new MetricsRegistry(100, 100, 300_000L);
+        registry.recordStart("com.x.A#noPct");
+        registry.recordResult("com.x.A#noPct", 12, true, false, "GET", "/x", null);
+        MockMvc mvc = MockMvcBuilders.standaloneSetup(
+                new GovernanceManagementController(properties, rateLimiter,
+                        new FilterChain(List.of(), List.of()), registry, null, null)).build();
+        mvc.perform(get("/api-governance/metrics"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].apiKey").value("com.x.A#noPct"))
+                .andExpect(jsonPath("$[0].p50Ms").doesNotExist());
+    }
 }

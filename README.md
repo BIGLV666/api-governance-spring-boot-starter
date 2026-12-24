@@ -43,6 +43,8 @@
   可选 RFC 9457 `application/problem+json` 错误响应；默认关闭，保持既有行为。
 - ✅ **Spring Boot 4.1 基线**（1.0.0 新增）：Spring Framework 7 / Jakarta EE 11 / Jackson 3，
   CI 覆盖 JDK 17 / 21 / 25；新增 CycloneDX SBOM、japicmp 兼容检查与可复现构建。
+- ✅ **结构化可观测性（1.1.0）**：访问日志/慢请求日志支持 MDC 结构化字段与 `GovernanceAccessLogEnricher` 扩展点，
+  慢请求可路由到独立 logger，管理接口支持 p50/p95/p99 分位数。
 - ✅ **轻量**：Redis / MQ / Actuator 为可选依赖，无 Lombok，告警 Webhook 基于 JDK HttpClient。
 
 ---
@@ -55,11 +57,12 @@
 <dependency>
     <groupId>io.github.biglv666</groupId>
     <artifactId>api-governance-spring-boot-starter</artifactId>
-    <version>1.0.0</version>
+    <version>1.1.0</version>
 </dependency>
 ```
 
-> 1.0.0 基于 **Spring Boot 4.1.x / Java 17+**（Jackson 3）。仍在使用 Boot 3.3–3.5 的宿主请使用 0.8.0。
+> 1.1.0 基于 **Spring Boot 4.1.x / Java 17+**（Jackson 3）。仍在使用 Boot 3.3–3.5 的宿主请使用 0.8.0。
+> 1.1.0 新增结构化访问日志增强 SPI、慢请求独立 logger、内存指标分位数与异常处理器优先级修复。
 
 ### 2. 开箱即用
 

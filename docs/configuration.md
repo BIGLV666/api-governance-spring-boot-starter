@@ -10,9 +10,14 @@ api:
     exclude-packages: []              # 排除的包前缀（0.4.0 新增，优先于 include）
     log:
       enabled: true                   # 日志总开关（默认 true）
+      access-log-enabled: true        # 1.1.0：是否输出普通访问日志（不影响慢日志/指标）
       log-request-params: false       # 是否输出入参（默认 false，避免敏感信息）
       log-response: false             # 是否输出响应体（默认 false）
+      log-client-ip: true             # 1.1.0：访问/慢日志字段是否带 clientIp
+      failure-level: ERROR            # 1.1.0：请求异常默认级别；enricher 可按业务异常降级
       slow-threshold-ms: 1000         # 慢方法阈值（毫秒，默认 1000）
+      very-slow-threshold-ms: 0       # 1.1.0：非常慢阈值（毫秒，>0 时升级 ERROR 并标记 very_slow）
+      slow-logger-name: io.github.biglv666.apigovernance.slow  # 1.1.0：慢请求专用 logger
     rate-limit:
       type: local                     # local=本机 / redis=分布式
       algorithm: token-bucket         # token-bucket / sliding-window / custom
@@ -55,6 +60,7 @@ api:
       window-seconds: 300             # 记录保留时长（秒）
       max-apis: 1000                  # 最大统计 API 数量（超限 LRU 淘汰）
       micrometer-enabled: true        # 指标桥接到 Micrometer（存在 MeterRegistry 时生效）
+      percentiles: [0.5, 0.95, 0.99]  # 1.1.0：管理接口返回的耗时分位数（空列表关闭）
     alert:
       enabled: true                   # 告警总开关
       suppress-interval-ms: 10000     # 同 (类型, apiKey) 告警最小间隔（防风暴）

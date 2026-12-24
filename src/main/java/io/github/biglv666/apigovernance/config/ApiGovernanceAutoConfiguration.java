@@ -34,6 +34,7 @@ import io.github.biglv666.apigovernance.filter.impl.SlowMethodFilter;
 import io.github.biglv666.apigovernance.filter.impl.TrafficStatisticsFilter;
 import io.github.biglv666.apigovernance.health.ApiGovernanceHealthIndicator;
 import io.github.biglv666.apigovernance.health.ApiGovernanceInfoContributor;
+import io.github.biglv666.apigovernance.log.GovernanceAccessLogEnricher;
 import io.github.biglv666.apigovernance.management.GovernanceManagementAuthFilter;
 import io.github.biglv666.apigovernance.management.GovernanceManagementController;
 import io.github.biglv666.apigovernance.metrics.MetricsEventListener;
@@ -428,16 +429,19 @@ public class ApiGovernanceAutoConfiguration {
     @ConditionalOnProperty(prefix = "api.governance.filters", name = "slow-method",
             havingValue = "true", matchIfMissing = true)
     public SlowMethodFilter slowMethodFilter(MetricsRegistry metricsRegistry,
-                                             ApiGovernanceProperties properties) {
-        return new SlowMethodFilter(metricsRegistry, properties);
+                                             ApiGovernanceProperties properties,
+                                             ObjectProvider<GovernanceAccessLogEnricher> enrichers) {
+        return new SlowMethodFilter(metricsRegistry, properties,
+                enrichers.orderedStream().toList());
     }
 
     @Bean
     @ConditionalOnMissingBean
     @ConditionalOnProperty(prefix = "api.governance.filters", name = "logging",
             havingValue = "true", matchIfMissing = true)
-    public LoggingFilter loggingFilter(ApiGovernanceProperties properties) {
-        return new LoggingFilter(properties);
+    public LoggingFilter loggingFilter(ApiGovernanceProperties properties,
+                                       ObjectProvider<GovernanceAccessLogEnricher> enrichers) {
+        return new LoggingFilter(properties, enrichers.orderedStream().toList());
     }
 
     /**
