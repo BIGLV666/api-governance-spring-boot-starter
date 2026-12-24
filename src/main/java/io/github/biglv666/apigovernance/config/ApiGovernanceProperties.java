@@ -1,6 +1,7 @@
 package io.github.biglv666.apigovernance.config;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.boot.logging.LogLevel;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -238,6 +239,35 @@ public class ApiGovernanceProperties {
         /** 慢方法阈值（毫秒），超过即记录慢方法并告警。 */
         private long slowThresholdMs = 1000L;
 
+        /**
+         * 非常慢阈值（毫秒，1.1.0 新增）：大于 0 且耗时超过该值（且不低于慢阈值）时，
+         * 慢请求日志升级为 ERROR 并标记 {@code slowLevel=very_slow}。0 表示关闭。
+         */
+        private long verySlowThresholdMs = 0L;
+
+        /**
+         * 慢请求专用 logger 名（1.1.0 新增），宿主可在 logback 中单独路由到慢请求文件。
+         */
+        private String slowLoggerName = "io.github.biglv666.apigovernance.slow";
+
+        /**
+         * 是否输出访问日志（1.1.0 新增，默认开启）。关闭后只跳过普通访问日志，
+         * 不影响慢请求日志与指标统计。
+         */
+        private boolean accessLogEnabled = true;
+
+        /**
+         * 访问日志/慢日志是否输出客户端 IP（1.1.0 新增，默认开启）。
+         * 仅用于观测展示，可被请求头伪造，不能作为安全决策依据。
+         */
+        private boolean logClientIp = true;
+
+        /**
+         * 请求异常时的默认日志级别（1.1.0 新增，默认 ERROR）。
+         * Enricher 可针对业务异常（如可预期的校验失败）把级别降为 WARN/INFO。
+         */
+        private LogLevel failureLevel = LogLevel.ERROR;
+
         public boolean isEnabled() {
             return enabled;
         }
@@ -268,6 +298,46 @@ public class ApiGovernanceProperties {
 
         public void setSlowThresholdMs(long slowThresholdMs) {
             this.slowThresholdMs = slowThresholdMs;
+        }
+
+        public long getVerySlowThresholdMs() {
+            return verySlowThresholdMs;
+        }
+
+        public void setVerySlowThresholdMs(long verySlowThresholdMs) {
+            this.verySlowThresholdMs = Math.max(0L, verySlowThresholdMs);
+        }
+
+        public String getSlowLoggerName() {
+            return slowLoggerName;
+        }
+
+        public void setSlowLoggerName(String slowLoggerName) {
+            this.slowLoggerName = slowLoggerName == null ? "" : slowLoggerName.trim();
+        }
+
+        public boolean isAccessLogEnabled() {
+            return accessLogEnabled;
+        }
+
+        public void setAccessLogEnabled(boolean accessLogEnabled) {
+            this.accessLogEnabled = accessLogEnabled;
+        }
+
+        public boolean isLogClientIp() {
+            return logClientIp;
+        }
+
+        public void setLogClientIp(boolean logClientIp) {
+            this.logClientIp = logClientIp;
+        }
+
+        public LogLevel getFailureLevel() {
+            return failureLevel;
+        }
+
+        public void setFailureLevel(LogLevel failureLevel) {
+            this.failureLevel = failureLevel == null ? LogLevel.ERROR : failureLevel;
         }
     }
 
@@ -502,6 +572,14 @@ public class ApiGovernanceProperties {
         /** 是否将治理指标桥接到 Micrometer（存在 MeterRegistry Bean 时生效，默认开启）。 */
         private boolean micrometerEnabled = true;
 
+        /**
+         * 内存指标分位数（1.1.0 新增）：管理接口按最近请求窗口计算并返回，
+         * 例如 [0.5, 0.95, 0.99]。取值需在 (0, 1] 内，非法值忽略；空列表表示不计算。
+         * 注意：窗口样本有限（受 window-size / window-seconds 限制），生产 p99 以
+         * Micrometer/Prometheus histogram 为准。
+         */
+        private List<Double> percentiles = new ArrayList<>(List.of(0.5, 0.95, 0.99));
+
         public boolean isMicrometerEnabled() {
             return micrometerEnabled;
         }
@@ -532,6 +610,24 @@ public class ApiGovernanceProperties {
 
         public void setMaxApis(int maxApis) {
             this.maxApis = maxApis;
+        }
+
+        public List<Double> getPercentiles() {
+            return percentiles;
+        }
+
+        public void setPercentiles(List<Double> percentiles) {
+            if (percentiles == null) {
+                this.percentiles = new ArrayList<>();
+                return;
+            }
+            List<Double> cleaned = new ArrayList<>();
+            for (Double p : percentiles) {
+                if (p != null && p > 0.0 && p <= 1.0) {
+                    cleaned.add(p);
+                }
+            }
+            this.percentiles = cleaned;
         }
     }
 

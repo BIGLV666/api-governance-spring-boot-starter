@@ -32,8 +32,16 @@ public class RequestRecord {
     /** 错误信息（成功时为 null）。 */
     private final String error;
 
+    /** 是否被前置过滤器拒绝（1.1.0 新增；拒绝请求耗时无意义，不计入分位数）。 */
+    private final boolean rejected;
+
     public RequestRecord(long timestamp, long elapsedMs, boolean success, boolean slow,
                          String httpMethod, String path, String error) {
+        this(timestamp, elapsedMs, success, slow, httpMethod, path, error, false);
+    }
+
+    public RequestRecord(long timestamp, long elapsedMs, boolean success, boolean slow,
+                         String httpMethod, String path, String error, boolean rejected) {
         this.timestamp = timestamp;
         this.elapsedMs = elapsedMs;
         this.success = success;
@@ -41,6 +49,7 @@ public class RequestRecord {
         this.httpMethod = httpMethod;
         this.path = path;
         this.error = error;
+        this.rejected = rejected;
     }
 
     public long getTimestamp() {
@@ -69,5 +78,9 @@ public class RequestRecord {
 
     public String getError() {
         return error;
+    }
+
+    public boolean isRejected() {
+        return rejected;
     }
 }

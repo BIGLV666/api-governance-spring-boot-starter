@@ -2,6 +2,22 @@
 
 > 本文档为[项目主页](../README.md)的拆分章节；索引与快速开始见主页。
 
+### 从 1.0.0 升级到 1.1.0
+
+增量特性，默认行为保持不变，无需改代码：
+
+1. **异常处理器顺序**：`GovernanceExceptionHandler` 改为 `@Order(Ordered.HIGHEST_PRECEDENCE)`，
+   修复宿主兜底 `@ExceptionHandler(Exception.class)` 抢占治理拒绝响应的问题；
+2. **访问日志结构化**：通用字段写入 MDC，文本消息格式不变；若宿主使用 JSON encoder，
+   日志会多出 `mdc` 字段；
+3. **慢请求 logger**：慢方法日志从 `SlowMethodFilter` 类 logger 移到独立 logger
+   `io.github.biglv666.apigovernance.slow`（可通过 `slow-logger-name` 改回或路由）；
+   如果宿主 logback 按类名过滤慢日志，请同步调整；
+4. **新增配置**（均有默认值）：`log.access-log-enabled`、`log.log-client-ip`、
+   `log.failure-level`、`log.very-slow-threshold-ms`（默认 0 关闭）、`log.slow-logger-name`、
+   `metrics.percentiles`（默认 `[0.5, 0.95, 0.99]`）；
+5. **管理接口**：`/metrics` 与 `/metrics/detail` 新增分位数字段；`RequestRecord` 新增 `rejected`。
+
 ### 从 0.8.0 升级到 1.0.0
 
 1.0.0 是平台大版本，**只支持 Spring Boot 4.1.x / Java 17+**。功能默认行为保持 0.8.0：

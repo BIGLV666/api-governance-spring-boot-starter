@@ -40,6 +40,7 @@ import org.springframework.web.context.request.RequestAttributes;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -1301,6 +1302,25 @@ public class GovernanceManagementController {
         s.put("avgMs", m.getAvgElapsedMs());
         s.put("maxMs", m.getMaxElapsedMs());
         s.put("minMs", m.getMinElapsedMs());
+        Map<Double, Long> percentiles = m.percentileElapsedMs(
+                properties.getMetrics().getPercentiles());
+        for (Map.Entry<Double, Long> entry : percentiles.entrySet()) {
+            s.put(percentileLabel(entry.getKey()), entry.getValue());
+        }
         return s;
+    }
+
+    /**
+     * 分位点字段名：0.5 -> p50Ms，0.95 -> p95Ms，0.995 -> p99_5Ms。
+     */
+    private static String percentileLabel(double percentile) {
+        BigDecimal pct = BigDecimal.valueOf(percentile)
+                .multiply(BigDecimal.valueOf(100))
+                .stripTrailingZeros();
+        String text = pct.toPlainString();
+        if (pct.scale() <= 0) {
+            return "p" + pct.longValueExact() + "Ms";
+        }
+        return "p" + text.replace('.', '_') + "Ms";
     }
 }
