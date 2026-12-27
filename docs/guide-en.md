@@ -14,9 +14,14 @@ api:
     exclude-packages: []              # excluded prefixes (new in 0.4.0, takes precedence)
     log:
       enabled: true
+      access-log-enabled: true        # new in 1.1.0: emit regular access log entries (metrics/slow log unaffected)
       log-request-params: false       # off by default (sensitive data / log size)
       log-response: false
+      log-client-ip: true             # new in 1.1.0: include clientIp in access/slow log fields
+      failure-level: ERROR            # new in 1.1.0: default level for failed requests; enrichers may lower it
       slow-threshold-ms: 1000         # slow-method threshold
+      very-slow-threshold-ms: 0       # new in 1.1.0: >0 promotes to ERROR with slowLevel=very_slow
+      slow-logger-name: io.github.biglv666.apigovernance.slow  # new in 1.1.0: dedicated slow logger
     rate-limit:
       type: local                     # local / redis
       algorithm: token-bucket         # token-bucket / sliding-window / custom
@@ -59,6 +64,7 @@ api:
       window-seconds: 300
       max-apis: 1000                  # LRU eviction beyond this
       micrometer-enabled: true        # bridge to Micrometer when a MeterRegistry exists
+      percentiles: [0.5, 0.95, 0.99]  # new in 1.1.0: percentiles returned by admin endpoints ([] disables)
     alert:
       enabled: true
       suppress-interval-ms: 10000     # min interval per (type, apiKey) to prevent alert storms
@@ -385,6 +391,10 @@ Metrics live in memory (created with the process, destroyed with it, never persi
 - Global API count is capped by `max-apis` with LRU eviction.
 
 Recorded: total / success / fail / rejected / slow counts, min / max / avg elapsed time and recent records.
+Since 1.1.0, `/metrics` and `/metrics/detail` also return `p50Ms`/`p95Ms`/`p99Ms` computed with nearest-rank over the
+recent-request window (rejected requests excluded; controlled by `api.governance.metrics.percentiles`). The window is
+small and bounded, so under low traffic p99 degenerates to max; use the Micrometer/Prometheus histogram for production
+percentiles.
 
 ---
 
@@ -410,6 +420,74 @@ management:
 > The `api` tag is `ClassName#method` — bounded by the number of controller methods, so no tag
 > explosion. Meters are permanent in the Micrometer registry; the in-memory registry's LRU eviction
 > and DELETE endpoints do not remove them.
+
+---
+
+## 6.1 Structured Access Logs, Slow-Request Logger & Percentiles (new in 1.1.0)
+
+### Access log fields
+
+Every governed Controller request writes one access-log line. Common fields are put into MDC (the text message keeps
+its existing format, so text patterns remain backwards compatible):
+
+| Field | Description |
+|-------|-------------|
+| `event` | `access` (slow-request log uses `slow_request`) |
+| `api` | fully-qualified `ClassName#method` |
+| `httpMethod` / `path` | real HTTP method and request URI (no query string) |
+| `durationMs` | Controller method duration measured by the aspect (ms) |
+| `outcome` | `success` / `error` / `reject`; enrichers may refine it (e.g. `business_error`) |
+| `slow` / `thresholdMs` | whether the slow threshold was exceeded and its value |
+| `clientIp` | derived from `X-Forwarded-For` → `X-Real-IP` → `remoteAddr` (spoofable, observation only; disable via `log-client-ip=false`) |
+| `rejectStatus` / `rejectReason` | filled when a pre-filter rejects the request |
+| `errorClass` / `errorMessage` | filled on failure |
+
+Field values are stripped of CR/LF and truncated to 1024 characters so huge exception messages cannot bloat logs.
+
+### Host extension point: `GovernanceAccessLogEnricher`
+
+Register a Spring bean to append business fields or adjust the log level without touching the starter:
+
+```java
+@Component
+public class MyAccessLogEnricher implements GovernanceAccessLogEnricher {
+    @Override
+    public void enrich(AccessLogContext log, FilterContext ctx) {
+        log.put("userId", currentUserId());
+        if (ctx.getError() instanceof MyBusinessException e) {
+            log.put("outcome", "business_error").put("bizCode", e.getCode());
+            log.level(LogLevel.WARN);   // expected business failures no longer pollute ERROR logs
+        }
+    }
+}
+```
+
+The callback runs synchronously on the request thread; implementations must be fast and must not throw (the framework
+isolates exceptions and still writes the log). Both access logs and the slow-request logger invoke the enricher.
+
+### Dedicated slow-request logger
+
+`SlowMethodFilter` writes to the logger `io.github.biglv666.apigovernance.slow` by default
+(`api.governance.log.slow-logger-name` overrides it), which hosts can route to a separate file in logback:
+
+```xml
+<logger name="io.github.biglv666.apigovernance.slow" level="WARN" additivity="false">
+  <appender-ref ref="SLOW_FILE"/>
+</logger>
+```
+
+- Above `slow-threshold-ms`: WARN with `slowLevel=slow`;
+- When `very-slow-threshold-ms > 0` and exceeded (and not below the slow threshold): ERROR with `slowLevel=very_slow`;
+- Slow log entries also carry enricher fields (`userId`/`tenantId`/`bizCode`, etc.).
+
+Logback 1.4+/1.6 ships a `JsonEncoder` (no extra dependency needed): fields appear under `mdc` in JSON output; set
+`<withMDC>true</withMDC>` on the encoder.
+
+### Exception handler precedence fix
+
+`GovernanceExceptionHandler` is annotated with `@Order(Ordered.HIGHEST_PRECEDENCE)` so a host fallback
+`@ExceptionHandler(Exception.class)` cannot intercept governance rejections and wrap them (e.g. into HTTP 200 with a
+generic error envelope) instead of returning the intended 429/503 response.
 
 ---
 
@@ -571,6 +649,20 @@ and `correlationId` independently — do not use `traceId` for consumer idempote
 ---
 
 ## 11. Version Upgrades
+
+### Upgrading from 1.0.0 to 1.1.0
+
+1.1.0 is an additive release; default behaviour matches 1.0.0 (`very-slow-threshold-ms` defaults to 0 = disabled,
+`failure-level` defaults to ERROR, `access-log-enabled`/`log-client-ip` default to true):
+
+1. **New configuration keys** under `api.governance.log.*` (`access-log-enabled`, `log-client-ip`, `failure-level`,
+   `very-slow-threshold-ms`, `slow-logger-name`) and `api.governance.metrics.percentiles`;
+2. **New SPI** `GovernanceAccessLogEnricher` + `AccessLogContext`; the old `LoggingFilter`/`SlowMethodFilter`
+   constructors remain (deprecated) for binary compatibility;
+3. **`RequestRecord` gained a `rejected` field**; admin `/metrics` responses now include `p50Ms`/`p95Ms`/`p99Ms`;
+4. **`GovernanceExceptionHandler` now has `@Order(Ordered.HIGHEST_PRECEDENCE)`** — hosts that previously depended on
+   their own catch-all advice wrapping governance exceptions will now receive the governance status codes directly
+   (this is the intended behaviour).
 
 ### Upgrading from 0.8.0 to 1.0.0
 

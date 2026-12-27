@@ -47,6 +47,9 @@ strategies, admin endpoints — with **no heavy external dependencies**.
   (413 before deserialization) and optional RFC 9457 `application/problem+json` responses; both off by default.
 - ✅ **Spring Boot 4.1 baseline** (new in 1.0.0) — Spring Framework 7 / Jakarta EE 11 / Jackson 3,
   CI on JDK 17 / 21 / 25, CycloneDX SBOM and japicmp compatibility check.
+- ✅ **Structured observability** (new in 1.1.0) — access and slow-request logs expose structured MDC fields and the
+  `GovernanceAccessLogEnricher` SPI (add business fields or downgrade expected failures); slow requests can be routed to a
+  dedicated logger (`very-slow-threshold-ms` adds a `very_slow` level); admin endpoints report p50/p95/p99 percentiles.
 - ✅ **Lightweight** — Redis / MQ / Actuator are optional; no Lombok; webhook uses the JDK HttpClient.
 
 ---
@@ -59,12 +62,13 @@ strategies, admin endpoints — with **no heavy external dependencies**.
 <dependency>
     <groupId>io.github.biglv666</groupId>
     <artifactId>api-governance-spring-boot-starter</artifactId>
-    <version>1.0.0</version>
+    <version>1.1.0</version>
 </dependency>
 ```
 
-> 1.0.0 targets **Spring Boot 4.1.x / Java 17+** (Jackson 3). Hosts still on Boot 3.3–3.5 should
-> use 0.8.0.
+> 1.1.0 targets **Spring Boot 4.1.x / Java 17+** (Jackson 3). Hosts still on Boot 3.3–3.5 should
+> use 0.8.0. 1.1.0 adds the structured access-log enrichment SPI, dedicated slow-request logger,
+> in-memory percentiles and an exception-handler precedence fix (fully backward compatible).
 
 ### 2) It just works
 
